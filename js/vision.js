@@ -1,5 +1,7 @@
 // js/vision.js
 
+// 🌟 1. 確保成功匯入 recordLatency
+import { recordFrame, recordLatency } from "./performanceMonitor.js";
 let videoStream = null;
 let camera = null;
 
@@ -20,7 +22,7 @@ const pose = new Pose({
 });
 
 pose.setOptions({
-  modelComplexity: 2,       // Lite 模型
+  modelComplexity: 1,       // 🔥 優化 1：從 1 改成 0 (Lite 模型)，大幅提升 FPS
   smoothLandmarks: true,    
   enableSegmentation: false,
   minDetectionConfidence: 0.5, 
@@ -28,7 +30,6 @@ pose.setOptions({
 });
 
 // === 狀態變數 ===
-// (已移除 mouthOpen 變數)
 let armState = { left: "bent", right: "bent" };
 let lastChangeTime = { left: 0, right: 0 };
 let lastFrameTime = 0;
@@ -64,9 +65,13 @@ function calculateAngle(a, b, c) {
 
 // === 主邏輯 ===
 pose.onResults((poseResults) => {
-  const nowFrame = performance.now();
+  // 🌟 記錄 AI 開始處理這幀畫面的時間
+  const nowFrame = performance.now(); 
+  
   if (nowFrame - lastFrameTime < FRAME_INTERVAL) return;
   lastFrameTime = nowFrame;
+
+  recordFrame(); // 紀錄總幀數
 
   // 1. 繪製背景與影像
   canvasCtx.save();
@@ -76,8 +81,6 @@ pose.onResults((poseResults) => {
   if (poseResults.image) {
       canvasCtx.drawImage(poseResults.image, 0, 0, canvasElement.width, canvasElement.height);
   }
-
-  // (已移除 FaceMesh 的偵測與嘴巴判斷)
 
   // 2. 骨架偵測邏輯
   if (poseResults.poseLandmarks) {
@@ -111,6 +114,11 @@ pose.onResults((poseResults) => {
           
           if (leftAngle > ANGLE_TRIGGER_ON && armState.left !== "straight" && now - lastChangeTime.left > COOLDOWN_MS) {
               armState.left = "straight"; lastChangeTime.left = now;
+              
+              // 🌟 2. 計算運算延遲並記錄
+              const logicLatency = performance.now() - nowFrame;
+              recordLatency(logicLatency);
+
               window.dispatchEvent(new CustomEvent("armStraight", { detail: { hand: "left", angle: leftAngle } }));
           } else if (leftAngle < ANGLE_TRIGGER_OFF && armState.left !== "bent" && now - lastChangeTime.left > COOLDOWN_MS) {
               armState.left = "bent"; lastChangeTime.left = now;
@@ -132,6 +140,11 @@ pose.onResults((poseResults) => {
           
           if (rightAngle > ANGLE_TRIGGER_ON && armState.right !== "straight" && now - lastChangeTime.right > COOLDOWN_MS) {
               armState.right = "straight"; lastChangeTime.right = now;
+              
+              // 🌟 2. 計算運算延遲並記錄
+              const logicLatency = performance.now() - nowFrame;
+              recordLatency(logicLatency);
+
               window.dispatchEvent(new CustomEvent("armStraight", { detail: { hand: "right", angle: rightAngle } }));
           } else if (rightAngle < ANGLE_TRIGGER_OFF && armState.right !== "bent" && now - lastChangeTime.right > COOLDOWN_MS) {
               armState.right = "bent"; lastChangeTime.right = now;
@@ -147,10 +160,7 @@ pose.onResults((poseResults) => {
           }
           const elapsed = now - stopGestureStartTime;
           
-          if (elapsed < STOP_GESTURE_DURATION) {
-              // 不做任何事 (無動畫)
-          } else {
-              // 超過 1 秒，發送停止訊號並顯示文字
+          if (elapsed >= STOP_GESTURE_DURATION) {
               if (!stopSignalSent) {
                   window.dispatchEvent(new CustomEvent("forceStopSound"));
                   stopSignalSent = true;
@@ -169,15 +179,13 @@ pose.onResults((poseResults) => {
       }
   }
 
-  // 3. 畫出文字資訊 (已移除嘴巴狀態)
+  // 3. 畫出文字資訊
   restoreCanvasAndDrawInfo(canvasCtx);
 });
 
 function restoreCanvasAndDrawInfo(ctx) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); 
     
-    // (已移除 Mouth: Open/Closed 文字繪製)
-
     if (isSongFinished) {
         ctx.textAlign = "center";
         ctx.font = "bold 150px Arial";
@@ -227,18 +235,19 @@ function drawPoint(p, color) {
 let frameCounter = 0; 
 async function startCamera() {
   try {
-    videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+    // 🔥 優化 2：將攝影機解析度從 1280x720 降到 640x480，減輕 AI 負擔
+    videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
     videoElement.srcObject = videoStream;
     camera = new Camera(videoElement, {
       onFrame: async () => {
         frameCounter++;
-        if (frameCounter % 2 !== 0) return; 
+        // 🔥 優化 3：註解掉限制一半幀數的邏輯，讓畫面全速更新
+        // if (frameCounter % 2 !== 0) return; 
         
-        // 🔥 只傳送給 Pose，不再傳給 FaceMesh
         await pose.send({ image: videoElement });
       },
-      width: 1280,
-      height: 720,
+      width: 640,
+      height: 480,
     });
     camera.start();
     console.log("📷 Camera started");

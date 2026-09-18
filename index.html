@@ -14,46 +14,48 @@
 
     <div id="root">
         
-        <button id="settings-toggle-btn">
+        <button id="settings-toggle-btn" data-i18n="settingsBtn">
             ⚙️ 設定
         </button>
 
         <div class="main-actions">
-            <button id="music-play-btn" class="action-btn blue-btn">音樂演奏</button>
-            <button id="music-play-btn-2" class="action-btn blue-btn">音樂演奏2</button>
-            <button id="music-play-btn-3" class="action-btn blue-btn">音樂演奏3</button>
-            <button id="free-play-btn" class="action-btn">自由演奏</button>
-            <button id="restart-btn" class="action-btn orange-btn">重新開始</button>
-            <button id="toggle-vision-btn" class="action-btn gray-btn">關閉視訊</button>
+            <button id="music-play-btn" class="action-btn blue-btn" data-i18n="musicPlay1">自由模式</button>
+            <button id="music-play-btn-2" class="action-btn blue-btn" data-i18n="musicPlay2">標準模式</button>
+            <button id="restart-btn" class="action-btn orange-btn" data-i18n="restart">重新開始</button>
+            <button id="toggle-vision-btn" class="action-btn gray-btn" data-i18n="toggleVisionOff">關閉視訊</button>
         </div>
 
         <div id="settings-overlay" class="settings-overlay">
             <div class="settings-panel">
                 <div class="panel-header">
-                    <h2>系統設定</h2>
+                    <h2 data-i18n="settingsTitle">系統設定</h2>
                     <button id="close-settings-btn" class="close-btn">×</button>
                 </div>
                 <div class="control-group">
-                   <h3>☁️ 線上歌曲資料庫</h3>
+                   <h3 data-i18n="onlineDbTitle">☁️ 線上歌曲資料庫</h3>
                       <div id="midi-api-container">
                         <p style="color:gray; font-size: 0.9em;">載入中...</p>
                       </div>
                 </div>
 
                 <div class="control-card">
-                    <h3>📂 本機 MIDI 檔案</h3>
-                    <label for="midi-upload" class="upload-btn">點擊選擇 MIDI 檔</label>
+                    <h3 data-i18n="localMidiTitle">📂 本機 MIDI 檔案</h3>
+                    <label for="midi-upload" class="upload-btn" data-i18n="uploadLabel">點擊選擇 MIDI 檔</label>
                     <input type="file" id="midi-upload" accept=".mid,.midi" style="display:none;" />
                 </div>
 
                 <div class="control-card">
-                    <h3>▶ 播放控制</h3>
+                    <h3 data-i18n="playControlTitle">▶ 播放控制</h3>
                     <div class="btn-row">
-                        <button id="midi-play-btn" class="sub-btn">播放</button>
-                        <button id="midi-pause-btn" class="sub-btn">暫停</button>
-                        <button id="midi-resume-btn" class="sub-btn">繼續</button>
-                        <button id="midi-stop-btn" class="sub-btn">停止</button>
+                        <button id="midi-play-btn" class="sub-btn" data-i18n="btnPlay">播放</button>
+                        <button id="midi-pause-btn" class="sub-btn" data-i18n="btnPause">暫停</button>
+                        <button id="midi-resume-btn" class="sub-btn" data-i18n="btnResume">繼續</button>
+                        <button id="midi-stop-btn" class="sub-btn" data-i18n="btnStop">停止</button>
                     </div>
+                </div>
+                <div class="control-card">
+                    <h3 data-i18n="tastControlTitle">測試控制</h3>
+                       <button id="btn-perf-test" class="settings-btn">效能測試：開始</button>
                 </div>
             </div>
         </div>
@@ -67,6 +69,10 @@
     <div id="progress-container">
         <div id="progress-fill"></div>
     </div>
+
+    <button id="lang-toggle-btn" style="position: fixed; bottom: 20px; left: 20px; z-index: 9999; padding: 10px 15px; border-radius: 8px; background-color: #333; color: white; border: none; cursor: pointer; font-weight: bold; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
+      English / 中文
+    </button>
 
     <script>
         const settingsBtn = document.getElementById('settings-toggle-btn');
@@ -100,5 +106,7 @@
     <script type="module" src="./js/vision.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/midi-parser-js@3.0.4/dist/index.umd.js"></script>
     <script src="js/lyrics.js"></script>
+    <script type="module" src="js/performanceMonitor.js"></script>
+    <script src="https://imuse.ncnu.edu.tw/imuse-api/tracker.js" data-system="Trombonebone"></script>
 </body>
 </html>

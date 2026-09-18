@@ -2,24 +2,120 @@
 
 import { initSynth } from "./audioManager.js";
 import {
-  parseMidiFile,
-  playMidi,
-  stopMidiPlayback,
-  pauseMidiPlayback,
-  resumeMidiPlayback,
-  setMidiProgress,      
-  midiPlayerIsPlaying   
+    parseMidiFile,
+    playMidi,
+    stopMidiPlayback,
+    pauseMidiPlayback,
+    resumeMidiPlayback,
+    setMidiProgress,      
+    midiPlayerIsPlaying   
 } from "./midiPlayer.js";
 
-// 🌟 1. 這裡新增了 fetchMidiByName
 import { fetchMidiList, downloadMidiFile, fetchMidiByName } from "./midiapi.js";
 import { autoTransposeIfHigh } from "./transpose.js";
-import { toggleFreePlay, isInFreePlay } from "./freeplay.js";
 
 import { toggleMusicPlay, setMidi, isInMusicPlay } from "./musicplay.js";
 import { toggleMusicPlay2, setMidi2, isInMusicPlay2 } from "./musicplay2.js";
-import { toggleMusicPlay3, setMidi3, isInMusicPlay3 } from "./musicplay3.js"; 
 
+// ==========================================
+// 🌍 多國語言 (i18n) 切換引擎
+// ==========================================
+export let currentLang = "zh"; 
+
+let currentLoadMode = "none"; 
+let currentLoadedSongName = ""; 
+
+const i18nDictionary = {
+    "musicPlay1": { zh: "自由模式", en: "Sustain mode" },
+    "musicPlay2": { zh: "標準模式", en: "Standard mode" },
+    "freePlay": { zh: "自由演奏", en: "Free Play" },
+    "restart": { zh: "重新開始", en: "Restart" },
+    "toggleVisionOff": { zh: "關閉視訊", en: "Turn Off Camera" },
+    "toggleVisionOn": { zh: "開啟視訊", en: "Turn On Camera" },
+    "searchPlaceholder": { zh: "🔍 搜尋歌曲標題或作者...", en: "🔍 Search songs or composers..." },
+    
+    "settingsBtn": { zh: "⚙️ 設定", en: "⚙️ Settings" },
+    "settingsTitle": { zh: "系統設定", en: "System Settings" },
+    "onlineDbTitle": { zh: "☁️ 線上歌曲資料庫", en: "☁️ Online Database" },
+    "localMidiTitle": { zh: "📂 本機 MIDI 檔案", en: "📂 Local MIDI File" },
+    "uploadLabel": { zh: "點擊選擇 MIDI 檔", en: "Select Local MIDI" },
+    "playControlTitle": { zh: "▶ 播放控制", en: "▶ Playback Controls" },
+    "btnPlay": { zh: "播放", en: "Play" },
+    "btnPause": { zh: "暫停", en: "Pause" },
+    "btnResume": { zh: "繼續", en: "Resume" },
+    "btnStop": { zh: "停止", en: "Stop" }
+};
+
+export function updateLanguage() {
+    const elements = document.querySelectorAll("[data-i18n]");
+    elements.forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        
+        if (key === "uploadLabel" && currentLoadMode === "local") {
+            return; 
+        }
+
+        if (i18nDictionary[key]) {
+            if (el.tagName.toLowerCase() === "input" && el.type === "text") {
+                el.placeholder = i18nDictionary[key][currentLang];
+            } else {
+                el.textContent = i18nDictionary[key][currentLang];
+            }
+        }
+    });
+
+    const uploadLabel = document.querySelector(".upload-btn");
+    if (uploadLabel && currentLoadMode === "local") {
+        uploadLabel.textContent = currentLang === "zh" ? `✅ 已載入: ${currentLoadedSongName}` : `✅ Loaded: ${currentLoadedSongName}`;
+    }
+
+    const toggleBtn = document.getElementById("lang-toggle-btn");
+    if (toggleBtn) {
+        toggleBtn.textContent = currentLang === "zh" ? "English" : "中文";
+    }
+}
+
+const langToggleBtn = document.getElementById("lang-toggle-btn");
+if (langToggleBtn) {
+    langToggleBtn.addEventListener("click", () => {
+        currentLang = currentLang === "zh" ? "en" : "zh";
+        updateLanguage();
+        window.dispatchEvent(new CustomEvent("languageChanged", { detail: currentLang }));
+    });
+}
+
+// ==========================================
+// 🌟 專用小工具：徹底清除舊歌詞，並載入新歌詞
+// ==========================================
+async function loadLyricsFromBlob(blob) {
+    // 1. 強制清空上一首歌的所有記憶
+    window.currentLyrics = [];
+    window.ktvSentences = null;
+    window.lastLyrics = null;
+    window.currentRenderedSentence = null;
+    
+    const textDiv = document.getElementById("ktv-text");
+    if (textDiv) textDiv.innerHTML = "";
+
+    // 2. 解析新歌的歌詞
+    try {
+        const arrayBuffer = await blob.arrayBuffer();
+        if (window.LyricsParser) {
+            const lyricData = await window.LyricsParser.parseMidiLyricsStructuredAsync(arrayBuffer);
+            window.currentLyrics = lyricData.tokens || [];
+        }
+    } catch(err) {
+        console.warn("這首歌沒有歌詞，或解析失敗", err);
+        window.currentLyrics = [];
+    }
+
+    // 3. 呼叫引擎歸零畫面
+    if (window.renderKTV) window.renderKTV(0);
+}
+
+// ==========================================
+// 全域變數
+// ==========================================
 let currentMidiData = null;
 const uploadLabel = document.querySelector(".upload-btn");
 
@@ -32,7 +128,8 @@ async function setupOnlineDatabase() {
 
     const searchInput = document.createElement("input");
     searchInput.type = "text";
-    searchInput.placeholder = "🔍 搜尋歌曲標題或作者...";
+    searchInput.setAttribute("data-i18n", "searchPlaceholder");
+    searchInput.placeholder = i18nDictionary["searchPlaceholder"][currentLang];
     searchInput.className = "search-input";
 
     const midiSelect = document.createElement("select");
@@ -47,21 +144,31 @@ async function setupOnlineDatabase() {
         const allMidiItems = await fetchMidiList();
 
         function renderOptions(items) {
+            const currentSelectedValue = midiSelect.value; 
+
             midiSelect.innerHTML = "";
             if (items.length === 0) {
-                midiSelect.innerHTML = "<option value=''>❌ 找不到相關歌曲</option>";
+                const text = currentLang === "zh" ? "❌ 找不到相關歌曲" : "❌ No songs found";
+                midiSelect.innerHTML = `<option value=''>${text}</option>`;
                 return;
             }
-            midiSelect.innerHTML = `<option value="">👇 請點擊選擇歌曲 (共 ${items.length} 首)</option>`;
+            const defaultText = currentLang === "zh" ? "👇 請點擊選擇歌曲" : "👇 Please select a song";
+            midiSelect.innerHTML = `<option value="">${defaultText} (${items.length})</option>`;
             items.forEach(item => {
                 const opt = document.createElement("option");
                 opt.value = item.id;
                 opt.textContent = `${item.title} — ${item.composer}`;
                 midiSelect.appendChild(opt);
             });
+
+            if (currentSelectedValue) {
+                midiSelect.value = currentSelectedValue;
+            }
         }
 
         renderOptions(allMidiItems);
+
+        window.addEventListener("languageChanged", () => renderOptions(allMidiItems));
 
         searchInput.addEventListener("input", (e) => {
             const keyword = e.target.value.toLowerCase().trim();
@@ -83,38 +190,31 @@ async function setupOnlineDatabase() {
             renderOptions(allMidiItems); 
 
             try {
-                if (uploadLabel) uploadLabel.textContent = "⏳ 從雲端下載中...";
                 await initSynth(); 
 
                 const fileBlob = await downloadMidiFile(id);
                 currentMidiData = await parseMidiFile(fileBlob);
 
-                try {
-                    const arrayBuffer = await fileBlob.arrayBuffer();
-                    if (window.LyricsParser) {
-                        const lyricData = await window.LyricsParser.parseMidiLyricsStructuredAsync(arrayBuffer);
-                        window.currentLyrics = lyricData.tokens || [];
-                        if (window.renderKTV) window.renderKTV(0); 
-                    }
-                } catch(e) { 
-                    window.currentLyrics = []; 
-                }
+                // 🌟 使用新工具：載入歌詞並重置狀態
+                await loadLyricsFromBlob(fileBlob);
 
                 currentMidiData = autoTransposeIfHigh(currentMidiData);
 
                 setMidi(currentMidiData);
                 setMidi2(currentMidiData);
-                setMidi3(currentMidiData);
 
-                if (uploadLabel) uploadLabel.textContent = "✅ 已載入線上歌曲！";
+
+                currentLoadMode = "cloud";
+                updateLanguage(); 
+                
             } catch (err) {
                 console.error("❌ 下載或解析失敗:", err);
-                if (uploadLabel) uploadLabel.textContent = "❌ 載入失敗";
-                alert("下載或解析失敗：" + err.message);
+                alert(currentLang === "zh" ? "下載或解析失敗：" + err.message : "Download failed: " + err.message);
             }
         });
     } catch (err) {
-        apiContainer.innerHTML = "<p style='color:red;'>無法連線到資料庫</p>";
+        const errorText = currentLang === "zh" ? "無法連線到資料庫" : "Cannot connect to database";
+        apiContainer.innerHTML = `<p style='color:red;'>${errorText}</p>`;
     }
 }
 setupOnlineDatabase();
@@ -129,19 +229,24 @@ if (midiUploadBtn) {
         if (!file) return;
 
         try {
-            if (uploadLabel) uploadLabel.textContent = "⏳ 解析中...";
+            if (uploadLabel) uploadLabel.textContent = currentLang === "zh" ? "⏳ 解析中..." : "⏳ Parsing...";
             await initSynth(); 
             
             currentMidiData = await parseMidiFile(file); 
             
+            // 🌟 使用新工具：載入本機檔案歌詞並重置狀態
+            await loadLyricsFromBlob(file);
+
             setMidi(currentMidiData);
             setMidi2(currentMidiData);
-            setMidi3(currentMidiData);
 
-            if (uploadLabel) uploadLabel.textContent = "✅ 已載入: " + file.name;
+
+            currentLoadMode = "local";
+            currentLoadedSongName = file.name;
+            updateLanguage(); 
         } catch (err) {
-            if (uploadLabel) uploadLabel.textContent = "❌ 載入失敗，請重試";
-            alert("檔案解析失敗");
+            if (uploadLabel) uploadLabel.textContent = currentLang === "zh" ? "❌ 載入失敗，請重試" : "❌ Load failed, retry";
+            alert(currentLang === "zh" ? "檔案解析失敗" : "Failed to parse file");
         }
     });
 }
@@ -151,7 +256,7 @@ if (midiUploadBtn) {
 // ==========================================
 const midiPlayBtn = document.getElementById("midi-play-btn");
 if (midiPlayBtn) midiPlayBtn.addEventListener("click", async () => {
-    if (!currentMidiData) return alert("請先選擇歌曲！");
+    if (!currentMidiData) return alert(currentLang === "zh" ? "請先選擇歌曲！" : "Please select a song!");
     await initSynth(); 
     playMidi(currentMidiData); 
 });
@@ -172,7 +277,6 @@ if (musicPlayBtn) {
         await initSynth(); 
         stopMidiPlayback(); 
         if (isInMusicPlay2()) toggleMusicPlay2(document.getElementById("music-play-btn-2"));
-        if (isInMusicPlay3()) toggleMusicPlay3(document.getElementById("music-play-btn-3"));
         toggleMusicPlay(musicPlayBtn);
     });
 }
@@ -183,31 +287,33 @@ if (musicPlayBtn2) {
         await initSynth(); 
         stopMidiPlayback(); 
         if (isInMusicPlay()) toggleMusicPlay(document.getElementById("music-play-btn"));
-        if (isInMusicPlay3()) toggleMusicPlay3(document.getElementById("music-play-btn-3"));
         toggleMusicPlay2(musicPlayBtn2);
     });
 }
 
-const musicPlayBtn3 = document.getElementById("music-play-btn-3");
-if (musicPlayBtn3) {
-    musicPlayBtn3.addEventListener("click", async () => {
-        await initSynth(); 
-        stopMidiPlayback(); 
-        if (isInMusicPlay()) toggleMusicPlay(document.getElementById("music-play-btn"));
-        if (isInMusicPlay2()) toggleMusicPlay2(document.getElementById("music-play-btn-2"));
-        toggleMusicPlay3(musicPlayBtn3);
-    });
-}
 
+// --- 重新開始按鈕 ---
 const restartBtn = document.getElementById("restart-btn");
 if (restartBtn) {
     restartBtn.addEventListener("click", () => {
-        if (!currentMidiData) return alert("請先載入 MIDI 檔！");
+        if (!currentMidiData) return alert(currentLang === "zh" ? "請先載入 MIDI 檔！" : "Please load a MIDI file first!");
+        
+        // 1. 停止目前的播放
         stopMidiPlayback();
+        
+        // 2. 將三個模式的音符指標全部歸零
         setMidi(currentMidiData); 
         setMidi2(currentMidiData); 
-        setMidi3(currentMidiData); 
-        console.log("🔄 歌曲進度已重置");
+        
+        // 🌟 3. 關鍵修復：強制重置 KTV 字幕引擎！
+        if (window.renderKTV) {
+            // 清空「目前正在顯示哪一句」的記憶，逼迫它重新畫出第一句
+            window.currentRenderedSentence = null; 
+            // 傳送「第 0 秒」給引擎，讓所有字體的顏色歸零退色
+            window.renderKTV(0); 
+        }
+
+        console.log("🔄 歌曲與字幕進度已重置");
     });
 }
 
@@ -218,7 +324,6 @@ if (freePlayBtn) {
         stopMidiPlayback(); 
         if (isInMusicPlay()) document.getElementById("music-play-btn").click();
         if (isInMusicPlay2()) document.getElementById("music-play-btn-2").click();
-        if (isInMusicPlay3()) document.getElementById("music-play-btn-3").click();
         toggleFreePlay(freePlayBtn);
     });
 }
@@ -232,11 +337,13 @@ if (toggleVisionBtn && videoContainer) {
         visionVisible = !visionVisible;
         if (visionVisible) {
             videoContainer.style.display = "block";
-            toggleVisionBtn.textContent = "關閉視訊";
+            toggleVisionBtn.setAttribute("data-i18n", "toggleVisionOff");
+            toggleVisionBtn.textContent = i18nDictionary["toggleVisionOff"][currentLang];
             if(window.startCamera) window.startCamera();
         } else {
             videoContainer.style.display = "none";
-            toggleVisionBtn.textContent = "開啟視訊";
+            toggleVisionBtn.setAttribute("data-i18n", "toggleVisionOn");
+            toggleVisionBtn.textContent = i18nDictionary["toggleVisionOn"][currentLang];
             if(window.stopCamera) window.stopCamera();
         }
     });
@@ -271,7 +378,7 @@ if (progressContainer) {
 }
 
 // ==========================================
-// 🎤 KTV 動態字幕渲染引擎
+// 🎤 KTV 動態字幕渲染引擎 
 // ==========================================
 window.renderKTV = function(currentTime) {
     const container = document.getElementById("ktv-container");
@@ -322,16 +429,13 @@ window.renderKTV = function(currentTime) {
 
     const spans = textDiv.querySelectorAll(".lyrTok");
     spans.forEach((span) => {
-        // 取得這個字的觸發時間 (扣除 0.05 秒作為浮點數運算的容錯緩衝)
         const tokTime = parseFloat(span.dataset.time) - 0.05; 
         const ink = span.querySelector(".ink");
 
         if (currentTime >= tokTime) {
-            // 時間到了，立刻全亮！
             span.classList.add("done");
             ink.style.width = "100%"; 
         } else {
-            // 還沒到這個音符，保持不亮
             span.classList.remove("done");
             ink.style.width = "0%";
         }
@@ -342,42 +446,29 @@ window.renderKTV = function(currentTime) {
 // 🌟 6. 系統啟動自動載入預設歌曲《望春風》
 // ==========================================
 window.addEventListener("DOMContentLoaded", async () => {
-    console.log("🚀 系統載入完成，準備自動讀取預設歌曲...");
-    if (uploadLabel) uploadLabel.textContent = "⏳ 自動載入《望春風》中...";
+    updateLanguage();
 
-    // 去資料庫找望春風
+    console.log("🚀 系統載入完成，準備自動讀取預設歌曲...");
+    
     const defaultData = await fetchMidiByName("望春風");
     
     if (defaultData && defaultData.blob) {
         try {
             const fileBlob = defaultData.blob;
-            
-            // 解析 MIDI 檔
             currentMidiData = await parseMidiFile(fileBlob);
             
-            // 解析 KTV 歌詞
-            try {
-                const arrayBuffer = await fileBlob.arrayBuffer();
-                if (window.LyricsParser) {
-                    const lyricData = await window.LyricsParser.parseMidiLyricsStructuredAsync(arrayBuffer);
-                    window.currentLyrics = lyricData.tokens || [];
-                    if (window.renderKTV) window.renderKTV(0);
-                }
-            } catch(e) { 
-                window.currentLyrics = []; 
-            }
+            // 🌟 使用新工具：載入歌詞並重置狀態
+            await loadLyricsFromBlob(fileBlob);
 
-            // 自動降八度
             currentMidiData = autoTransposeIfHigh(currentMidiData);
 
-            // 派發給所有體感模式
             setMidi(currentMidiData);
             setMidi2(currentMidiData);
-            setMidi3(currentMidiData);
 
-            if (uploadLabel) uploadLabel.textContent = "✅ 已自動載入: " + defaultData.songInfo.title;
+            currentLoadMode = "auto";
+            currentLoadedSongName = defaultData.songInfo.title;
+            updateLanguage(); 
 
-            // 🌟 幫使用者把 UI 的搜尋框和選單同步切換到這首歌
             const searchInput = document.querySelector(".search-input");
             const midiSelect = document.getElementById("midi-select");
             
@@ -385,7 +476,6 @@ window.addEventListener("DOMContentLoaded", async () => {
                 searchInput.value = defaultData.songInfo.title;
             }
             if (midiSelect && defaultData.songInfo.id) {
-                // 等待一下下讓 setupOnlineDatabase() 跑完，確保選單有東西可以選
                 setTimeout(() => {
                     const optionToSelect = Array.from(midiSelect.options).find(opt => opt.value == defaultData.songInfo.id);
                     if (optionToSelect) optionToSelect.selected = true;
@@ -394,9 +484,15 @@ window.addEventListener("DOMContentLoaded", async () => {
 
         } catch (err) {
             console.error("❌ 自動載入解析失敗:", err);
-            if (uploadLabel) uploadLabel.textContent = "❌ 自動載入失敗";
         }
-    } else {
-        if (uploadLabel) uploadLabel.textContent = "✅ 請從選單選擇歌曲";
     }
+});
+
+// 1. 匯入初始化函數
+import { initPerformanceTest } from "./performanceMonitor.js";
+
+// 2. 當網頁載入完成時，綁定設定裡面的測試按鈕
+window.addEventListener("DOMContentLoaded", () => {
+    // 假設你在 HTML 裡寫的按鈕是 <button id="btn-perf-test">測試</button>
+    initPerformanceTest("btn-perf-test"); 
 });
